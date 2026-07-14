@@ -10,6 +10,8 @@
     "export-pdf": "bun scripts/export-pdf.ts"
   },
   "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "js-yaml": "^4.1.0",
     "puppeteer": "^24.37.5",
     "typescript": "^5.4.0",
     "vite": "^5.2.0"

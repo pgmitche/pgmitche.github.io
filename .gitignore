@@ -28,3 +28,6 @@ npm-debug.log*
 
 # Generated PDF exports
 *-Resume.pdf
+
+# Editor scratch
+.Panels/

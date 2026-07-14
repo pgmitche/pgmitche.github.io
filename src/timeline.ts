@@ -9,7 +9,7 @@ import {
   FALLBACK_COMPANY_COLOR,
   PRESENT_DATE_SENTINEL,
 } from "./constants.ts";
-import { COMPANY_COLORS, COMPANY_LOGOS, LOGO_NEEDS_LIGHT_BG, LOGO_USES_SCREEN_BLEND, LOGO_NEEDS_INVERT, LOGO_TYPE } from "./data/brands.ts";
+import { COMPANY_COLORS, COMPANY_LOGOS, LOGO_USES_SCREEN_BLEND, LOGO_NEEDS_INVERT, LOGO_TYPE } from "./data/brands.ts";
 
 // =============================================================================
 // Dither overlay
@@ -53,7 +53,9 @@ function renderEntry(role: Role, index: number): HTMLElement {
 
   const cardClasses = ["tl-card", logoType === "wordmark" ? "tl-card--wordmark-logo" : ""].filter(Boolean).join(" ");
   const card = el("div", { class: cardClasses },
-    el("h3", { class: "tl-title" }, role.title),
+    // h2, not h3 — the only heading above it is the page h1, and skipping a
+    // level trips screen-reader outline navigation. Styling is class-based.
+    el("h2", { class: "tl-title" }, role.title),
     el("p", { class: "tl-company" }, role.company),
     el("p", { class: "tl-location" }, role.location),
     ...skillTags,
@@ -61,11 +63,7 @@ function renderEntry(role: Role, index: number): HTMLElement {
 
   const logoSrc = COMPANY_LOGOS[role.company];
   if (logoSrc) {
-    const logoWrapperClasses = [
-      "tl-logo",
-      `tl-logo--${logoType}`,
-      LOGO_NEEDS_LIGHT_BG.has(role.company) ? "tl-logo--light-bg" : "",
-    ].filter(Boolean).join(" ");
+    const logoWrapperClasses = `tl-logo tl-logo--${logoType}`;
 
     const imgClasses = [
       "tl-logo-img",
@@ -73,8 +71,10 @@ function renderEntry(role: Role, index: number): HTMLElement {
       LOGO_NEEDS_INVERT.has(role.company)      ? "tl-logo-img--invert" : "",
     ].filter(Boolean).join(" ");
 
+    // Eager: every logo is a <7 KB SVG and the whole track is in the DOM at once,
+    // so lazy-loading only buys a pop-in as cards scroll into view.
     const logoEl = el("div", { class: logoWrapperClasses });
-    logoEl.appendChild(el("img", { src: logoSrc, alt: role.company, class: imgClasses, loading: "lazy" }));
+    logoEl.appendChild(el("img", { src: logoSrc, alt: role.company, class: imgClasses }));
     card.appendChild(logoEl);
   }
 
@@ -128,7 +128,8 @@ export function renderTimeline(data: ResumeData, root: HTMLElement): void {
   // Header and CTA are static — only the track (entries) translates.
   const track = el("div", { class: "tl-track" }, ...entries);
   const trackViewport = el("div", { class: "tl-track-viewport" }, track);
-  const page = el("div", { class: "tl-page" }, trackViewport);
+  // <main> so the timeline exposes the same landmark as the résumé route.
+  const page = el("main", { class: "tl-page" }, trackViewport);
 
   // Social icon links for the header.
   const socialLinks: (string | Node)[] = [];
@@ -148,7 +149,9 @@ export function renderTimeline(data: ResumeData, root: HTMLElement): void {
       title: `github.com/${contact.githubOrg}`,
       "aria-label": "GitHub Org",
     }, svgIcon(ICONS.building));
-    socialLinks.push(el("div", { class: "tl-social-link tl-social-github-expand", "aria-label": "GitHub" },
+    // role="group" so the aria-label is honoured — ARIA ignores labels on a
+    // bare div (role=generic). The two links inside carry their own names.
+    socialLinks.push(el("div", { class: "tl-social-link tl-social-github-expand", role: "group", "aria-label": "GitHub" },
       svgIcon(ICONS.github),
       el("div", { class: "tl-github-subnodes" }, personalNode, orgNode),
     ));
@@ -186,23 +189,49 @@ export function renderTimeline(data: ResumeData, root: HTMLElement): void {
   let currentScrollY = 0;
   let targetScrollY = 0;
 
-  /** Returns the translateY needed to vertically centre entries[index] in the viewport. */
-  function getTargetScrollY(index: number): number {
-    const entry = entries[index];
-    if (!entry) return 0;
-    return entry.offsetTop + entry.offsetHeight / 2 - trackViewport.clientHeight / 2;
+  // Entry centres (translateY needed to centre each entry), cached per layout.
+  // Reading offsetTop/clientHeight in the rAF loop would force a synchronous
+  // reflow on every frame, because the loop also writes track.style.transform.
+  let entryCenters: number[] = [];
+  let initialized = false;
+
+  /** Re-measures the track after any layout change. Drives first paint and resize. */
+  function measure(): void {
+    const viewportHeight = trackViewport.clientHeight;
+    if (!viewportHeight || entries.length === 0) return;
+
+    // Pad top and bottom by half the viewport height so the first and last
+    // entries can be centred without negative translateY values.
+    const halfViewport = viewportHeight / 2;
+    track.style.paddingTop    = `${halfViewport}px`;
+    track.style.paddingBottom = `${halfViewport}px`;
+
+    entryCenters = entries.map((e) => e.offsetTop + e.offsetHeight / 2 - halfViewport);
+
+    // Re-centre the active card: on first run that's entry 0, on resize/rotate
+    // it keeps the reader where they were instead of drifting off-centre.
+    // Never yank the track mid-drag — a resize can fire while a finger is down
+    // (mobile browser chrome collapsing); the refreshed centres above are enough.
+    if (!initialized) {
+      initialized = true;
+      setActive(0);
+      currentScrollY = targetScrollY;
+    } else if (!touchActive) {
+      targetScrollY = entryCenters[activeIndex];
+      currentScrollY = targetScrollY;
+    }
   }
 
-  function getMinScrollY(): number { return getTargetScrollY(0); }
-  function getMaxScrollY(): number { return getTargetScrollY(entries.length - 1); }
+  const clampScrollY = (y: number): number =>
+    Math.max(entryCenters[0], Math.min(entryCenters[entryCenters.length - 1], y));
 
   /** Returns the index of the entry whose center is closest to scrollY. */
   function getNearestIndex(scrollY: number): number {
     let nearest = 0;
-    let minDist = Infinity;
-    for (let i = 0; i < entries.length; i++) {
-      const dist = Math.abs(getTargetScrollY(i) - scrollY);
-      if (dist < minDist) { minDist = dist; nearest = i; }
+    for (let i = 1; i < entryCenters.length; i++) {
+      if (Math.abs(entryCenters[i] - scrollY) < Math.abs(entryCenters[nearest] - scrollY)) {
+        nearest = i;
+      }
     }
     return nearest;
   }
@@ -223,7 +252,7 @@ export function renderTimeline(data: ResumeData, root: HTMLElement): void {
   /** Snaps targetScrollY to the given entry and updates classes. Used by keyboard/touch discrete. */
   function setActive(index: number): void {
     updateActiveClasses(index);
-    targetScrollY = getTargetScrollY(activeIndex);
+    targetScrollY = entryCenters[activeIndex];
   }
 
   // Shared idle-snap timer — reused by both wheel and touch handlers.
@@ -245,12 +274,10 @@ export function renderTimeline(data: ResumeData, root: HTMLElement): void {
     // Normalise deltaMode: line (~16 px/line) and page are uncommon but possible.
     const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 600 : e.deltaY;
 
-    const min = getMinScrollY();
-    const max = getMaxScrollY();
-    targetScrollY  = Math.max(min, Math.min(max, targetScrollY  + delta));
+    targetScrollY = clampScrollY(targetScrollY + delta);
     // Move currentScrollY in lock-step so the track follows input with zero lag.
     // The lerp only runs during the snap-to-card animation after the gesture ends.
-    currentScrollY = Math.max(min, Math.min(max, currentScrollY + delta));
+    currentScrollY = clampScrollY(currentScrollY + delta);
 
     // After the gesture (and OS inertia) settles, snap to the nearest card.
     scheduleSnap(WHEEL_SNAP_IDLE_MS);
@@ -294,10 +321,8 @@ export function renderTimeline(data: ResumeData, root: HTMLElement): void {
       touchHistory.shift();
     }
 
-    const min = getMinScrollY();
-    const max = getMaxScrollY();
-    targetScrollY  = Math.max(min, Math.min(max, targetScrollY  + delta));
-    currentScrollY = Math.max(min, Math.min(max, currentScrollY + delta));
+    targetScrollY  = clampScrollY(targetScrollY  + delta);
+    currentScrollY = clampScrollY(currentScrollY + delta);
   };
 
   const onTouchEnd = () => {
@@ -337,28 +362,18 @@ export function renderTimeline(data: ResumeData, root: HTMLElement): void {
   let lastScrollY = -1;
   let lastTime = 0;
   let rafId = 0;
-  let initialized = false;
   let ditherSeedIndex = 0;
   let ditherFrame = 0;
+
+  // Readers who ask for less motion keep the dither texture, but static.
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function tick(time: number) {
     rafId = requestAnimationFrame(tick);
 
+    // measure() runs on first layout via ResizeObserver; idle until then.
     if (!initialized) {
-      // Guard: wait until the viewport has been laid out.
-      if (!trackViewport.clientHeight) return;
-
-      // Pad top and bottom by half the viewport height so the first and last
-      // entries can be centred without negative translateY values.
-      const halfVP = trackViewport.clientHeight / 2;
-      track.style.paddingTop    = `${halfVP}px`;
-      track.style.paddingBottom = `${halfVP}px`;
-
-      targetScrollY  = getTargetScrollY(0);
-      currentScrollY = targetScrollY;
-      lastTime       = time;
-      setActive(0);
-      initialized = true;
+      lastTime = time;
       return;
     }
 
@@ -371,9 +386,7 @@ export function renderTimeline(data: ResumeData, root: HTMLElement): void {
     // (same physics as native iOS momentum scroll) until velocity winds down,
     // then snap to the nearest card.
     if (!touchActive && Math.abs(touchInertiaVelocity) > 0.5) {
-      const min = getMinScrollY();
-      const max = getMaxScrollY();
-      currentScrollY = Math.max(min, Math.min(max, currentScrollY + touchInertiaVelocity));
+      currentScrollY = clampScrollY(currentScrollY + touchInertiaVelocity);
       targetScrollY  = currentScrollY;
       touchInertiaVelocity *= 0.92; // decay rate — lower = quicker stop, higher = longer glide
       // Once inertia winds down, snap to nearest card.
@@ -397,8 +410,7 @@ export function renderTimeline(data: ResumeData, root: HTMLElement): void {
 
       // Throttle feTurbulence updates to every 4th frame — SVG filter
       // recalculation is expensive on mobile GPUs and imperceptible at full rate.
-      ditherFrame++;
-      if (ditherFrame % 4 === 0) {
+      if (!reducedMotion && ++ditherFrame % 4 === 0) {
         ditherSeedIndex = (ditherSeedIndex + 1) % DITHER_SEEDS.length;
         feTurbulence.setAttribute("seed", String(DITHER_SEEDS[ditherSeedIndex]));
       }
@@ -409,9 +421,15 @@ export function renderTimeline(data: ResumeData, root: HTMLElement): void {
 
   rafId = requestAnimationFrame(tick);
 
+  // Drives both first measurement (fires once the viewport has a height) and
+  // re-measurement on window resize / device rotation.
+  const resizeObserver = new ResizeObserver(measure);
+  resizeObserver.observe(trackViewport);
+
   timelineCleanup = () => {
     cancelAnimationFrame(rafId);
     if (snapTimer !== null) clearTimeout(snapTimer);
+    resizeObserver.disconnect();
     window.removeEventListener("wheel",      onWheel);
     window.removeEventListener("touchstart", onTouchStart);
     window.removeEventListener("touchmove",  onTouchMove);

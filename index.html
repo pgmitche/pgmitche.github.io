@@ -5,6 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <title>Patrick Mitchell — CV</title>
+
+    <!-- Body text is render-critical; preload so it lands before first paint.
+         crossorigin is required for fonts even when same-origin. -->
+    <link rel="preload" href="/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin />
+
+    <meta name="description" content="Patrick Mitchell — Software Engineer. Career timeline and CV." />
+    <meta name="theme-color" content="#0a0a09" />
+
+    <!-- Link previews (Slack, LinkedIn, iMessage). -->
+    <meta property="og:type" content="profile" />
+    <meta property="og:title" content="Patrick Mitchell — Software Engineer" />
+    <meta property="og:description" content="Career timeline and CV." />
+    <meta property="og:url" content="https://pgmitche.github.io/" />
   </head>
   <body>
     <div id="app"></div>

@@ -25,6 +25,10 @@ jobs:
           bun-version: latest
 
       - name: Install dependencies
+        # The Pages build never runs puppeteer — skip its Chrome download (~150 MB).
+        # The PDF release workflow, which does need it, leaves this unset.
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "true"
         run: bun install --frozen-lockfile
 
       - name: Build

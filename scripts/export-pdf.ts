@@ -17,8 +17,23 @@ import type { ResumeData } from "../src/data/resume.ts";
 const resume = load(await Bun.file("resume.yaml").text()) as ResumeData;
 
 const PORT = 4173;
-const SERVER_STARTUP_MS = 1500; // time for vite preview to bind before browser connects
+const SERVER_TIMEOUT_MS = 30_000;
+const ORIGIN = `http://localhost:${PORT}`;
 const FILENAME = `${resume.name.replace(/\s+/g, "-")}-Resume.pdf`;
+
+/** Polls the preview server until it serves a response, rather than guessing at a sleep. */
+async function waitForServer(deadlineMs: number): Promise<void> {
+  const deadline = Date.now() + deadlineMs;
+  while (Date.now() < deadline) {
+    try {
+      await fetch(ORIGIN);
+      return;
+    } catch {
+      await Bun.sleep(100); // not listening yet
+    }
+  }
+  throw new Error(`Preview server did not start within ${deadlineMs} ms`);
+}
 
 // ── 1. Build the site ──────────────────────────────────────────────────────
 console.log("Building site...");
@@ -31,32 +46,40 @@ const server = Bun.spawn(
   { stdout: "ignore", stderr: "ignore" },
 );
 
-// Give the server a moment to bind
-await Bun.sleep(SERVER_STARTUP_MS);
-
-// ── 3. Launch browser and print ────────────────────────────────────────────
-console.log("Launching headless browser...");
-const browser = await puppeteer.launch({
-  args: ["--no-sandbox", "--disable-setuid-sandbox"],
-});
-
+// The browser and the server are both cleaned up here, so a failure anywhere
+// below (including puppeteer.launch) can't leave either process orphaned in CI.
 try {
-  const page = await browser.newPage();
+  await waitForServer(SERVER_TIMEOUT_MS);
 
-  // Match A4 viewport so layout is stable before printing
-  await page.setViewport({ width: 794, height: 1123 });
-  await page.goto(`http://localhost:${PORT}/#resume`, { waitUntil: "networkidle0" });
-  await page.waitForSelector(".resume", { visible: true });
-
-  const pdfBuffer = await page.pdf({
-    format: "A4",
-    printBackground: true,
-    margin: { top: "1.2cm", right: "1.5cm", bottom: "1.2cm", left: "1.5cm" },
+  // ── 3. Launch browser and print ──────────────────────────────────────────
+  console.log("Launching headless browser...");
+  const browser = await puppeteer.launch({
+    args: ["--no-sandbox", "--disable-setuid-sandbox"],
   });
 
-  await Bun.write(FILENAME, pdfBuffer);
-  console.log(`✓ PDF saved: ${FILENAME}`);
+  try {
+    const page = await browser.newPage();
+
+    // Match A4 viewport so layout is stable before printing
+    await page.setViewport({ width: 794, height: 1123 });
+    await page.goto(`${ORIGIN}/#resume`, { waitUntil: "networkidle0" });
+    await page.waitForSelector(".resume", { visible: true });
+
+    // font-display: swap will happily print the fallback face if we don't wait —
+    // networkidle0 alone doesn't guarantee the webfonts have been applied.
+    await page.evaluate(() => document.fonts.ready);
+
+    const pdfBuffer = await page.pdf({
+      format: "A4",
+      printBackground: true,
+      margin: { top: "1.2cm", right: "1.5cm", bottom: "1.2cm", left: "1.5cm" },
+    });
+
+    await Bun.write(FILENAME, pdfBuffer);
+    console.log(`✓ PDF saved: ${FILENAME}`);
+  } finally {
+    await browser.close();
+  }
 } finally {
-  await browser.close();
   server.kill();
 }

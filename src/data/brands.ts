@@ -28,14 +28,6 @@ export const COMPANY_LOGOS: Record<string, string> = {
 };
 
 /**
- * Companies whose logos are dark-coloured and need a light container background.
- * Adds the `.tl-logo--light-bg` modifier class to the logo wrapper.
- */
-export const LOGO_NEEDS_LIGHT_BG = new Set<string>([
-  // no entries — kept for future use
-]);
-
-/**
  * Companies whose SVG logos have black fills on a transparent background.
  * Adds `filter: invert(1)` so the marks appear white against the dark card.
  */
