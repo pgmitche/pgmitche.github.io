@@ -7,7 +7,6 @@ export interface Role {
   location: string;
   startDate: string;
   endDate: string;
-  description: string;
   highlights: string[];
   skills?: string[];
 }
@@ -22,9 +21,7 @@ export interface Education {
 
 export interface Contact {
   email: string;
-  phone?: string;
   location: string;
-  website?: string;
   github?: string;
   githubOrg?: string;
   linkedin?: string;
@@ -40,7 +37,6 @@ export interface ResumeData {
   name: string;
   tagline: string;
   contact: Contact;
-  summary: string;
   experience: Role[];
   education: Education[];
   projects?: Project[];

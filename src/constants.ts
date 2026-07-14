@@ -19,9 +19,6 @@ export const CAROUSEL_SNAP_THRESHOLD_PX = 0.5;
  *  Accounts for macOS trackpad inertia tail-off (~150–300 ms after lift). */
 export const WHEEL_SNAP_IDLE_MS = 180;
 
-/** Minimum vertical pixel delta before a touch swipe registers as navigation. */
-export const TOUCH_SWIPE_THRESHOLD_PX = 44;
-
 // ── Dither effect ────────────────────────────────────────────────────────────
 
 /**

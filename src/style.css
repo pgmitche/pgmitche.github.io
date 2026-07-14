@@ -1,4 +1,26 @@
 /* ============================================================
+   Fonts — self-hosted, latin subset (no third-party request).
+   Inter ships as one variable file covering the 400–700 we use.
+   Glyphs outside the latin subset (e.g. the ← in the toggle) fall
+   back per-glyph to system-ui, so no unicode-range is needed.
+   ============================================================ */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/inter-latin-var.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin-400.woff2") format("woff2");
+}
+
+/* ============================================================
    Reset & Tokens
    ============================================================ */
 *, *::before, *::after {
@@ -21,7 +43,6 @@
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
 
-  --spacing-xxs: 0.125rem;
   --spacing-xs: 0.25rem;
   --spacing-sm: 0.5rem;
   --spacing-md: 1rem;
@@ -250,13 +271,6 @@ a:hover {
   margin-top: 2px;
 }
 
-.role-description {
-  font-size: 0.875rem;
-  color: var(--color-muted);
-  margin-top: var(--spacing-sm);
-  margin-bottom: var(--spacing-sm);
-}
-
 .role-highlights {
   padding-left: var(--spacing-lg);
   margin-top: var(--spacing-sm);
@@ -390,7 +404,6 @@ html.is-timeline {
   --tl-text:     #eeecea;
   --tl-muted:    #7a7a74;
   --tl-accent:   #c8c4bc;
-  --tl-link:     #7baef4;
   --tl-line:     rgba(255, 255, 255, 0.12);
   --tl-dot:      #c8c4bc;
   --tl-present:  #a8d8b0;
@@ -439,20 +452,6 @@ html.is-timeline {
 @keyframes pageIn {
   from { opacity: 0; }
   to   { opacity: 1; }
-}
-
-/* Toggle variant for dark bg */
-.view-toggle--inverted {
-  background: rgba(255,255,255,0.05);
-  border-color: rgba(255,255,255,0.12);
-  color: var(--tl-muted);
-  box-shadow: none;
-}
-
-.view-toggle--inverted:hover {
-  color: var(--tl-text);
-  border-color: rgba(255,255,255,0.3);
-  box-shadow: none;
 }
 
 /* Header overlay — fixed, above vignette+dither, flex row with name left / button right */
@@ -548,11 +547,15 @@ html.is-timeline {
   transition-delay: 0.04s;
 }
 
-.tl-social-github-expand:hover .tl-github-subnodes {
+/* :focus-within keeps the fan-out reachable by keyboard — the subnodes are real
+   links, so hover-only reveal would leave them focusable but invisible. */
+.tl-social-github-expand:hover .tl-github-subnodes,
+.tl-social-github-expand:focus-within .tl-github-subnodes {
   pointer-events: auto;
 }
 
-.tl-social-github-expand:hover .tl-github-subnode {
+.tl-social-github-expand:hover .tl-github-subnode,
+.tl-social-github-expand:focus-within .tl-github-subnode {
   opacity: 1;
   transform: translateY(0) scale(1);
 }
@@ -608,13 +611,15 @@ html.is-timeline {
   opacity: 0.05;
 }
 
-/* Node column — always center */
+/* Node column — always center. Hidden until the entry is active or adjacent. */
 .tl-node {
   display: flex;
   justify-content: center;
   padding-top: 0.3rem;
   position: relative;
   z-index: 1;
+  opacity: 0;
+  transition: opacity 0.4s ease 0.15s, transform 0.4s ease 0.15s;
 }
 
 .tl-dot {
@@ -738,12 +743,6 @@ html.is-timeline {
   padding-right: 5.5rem;
 }
 
-/* Dark logos that need a light container — applied via JS class (see brands.ts) */
-.tl-logo--light-bg {
-  background: rgba(255, 255, 255, 0.92);
-  padding: 5px;
-}
-
 /* Logos with a solid dark background — screen blend makes the fill transparent,
    leaving only the light mark visible against the dark card surface. */
 .tl-logo-img--screen {
@@ -853,18 +852,6 @@ html.is-timeline {
   opacity: 1;
 }
 
-/* Cards sit in their natural position; entry opacity controls visibility */
-.tl-left .tl-card,
-.tl-right .tl-card {
-  opacity: 1;
-  transform: none;
-}
-
-.tl-node {
-  opacity: 0;
-  transition: opacity 0.4s ease 0.15s, transform 0.4s ease 0.15s;
-}
-
 .tl-entry.is-active .tl-node,
 .tl-entry.is-adjacent .tl-node {
   opacity: 1;
@@ -875,6 +862,21 @@ html.is-timeline {
 /* Resume page fade-in */
 .resume {
   animation: pageIn 0.3s ease both;
+}
+
+/* ============================================================
+   Reduced motion
+   ============================================================ */
+/* Kills the decorative motion (page fade, pulsing dot, card/opacity easing).
+   The scroll lerp itself stays — it is a direct response to user input, and
+   snapping the track instantly would be more disorienting, not less.
+   The dither texture also stays, but stops reseeding (see timeline.ts). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* ============================================================
